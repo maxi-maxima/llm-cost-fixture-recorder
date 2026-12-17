@@ -8,6 +8,60 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+
+class JsonOutputTest(unittest.TestCase):
+    def run_json(self, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "llm_cost_fixture_recorder", "--json", *args],
+            cwd=ROOT, text=True, capture_output=True,
+        )
+
+    def test_budget_failure_keeps_report_parseable_with_csv_sidecar(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir, "totals.csv")
+            proc = self.run_json("examples/calls.csv", "--budget", "0.01", "--model-totals-csv", output)
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(json.loads(proc.stdout)["total_usd"], "0.038000")
+            self.assertIn("Budget exceeded", proc.stderr)
+            self.assertIn("gpt-4.1-mini", output.read_text(encoding="utf-8"))
+
+    def test_strict_models_failure_keeps_unknown_models_in_report(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fixture = Path(temp_dir, "calls.csv")
+            fixture.write_text("model,prompt_tokens,completion_tokens\nfuture-model,10,5\n", encoding="utf-8")
+            proc = self.run_json(fixture, "--strict-models")
+
+        self.assertEqual(proc.returncode, 3)
+        self.assertEqual(json.loads(proc.stdout)["unknown_models"], ["future-model"])
+        self.assertIn("Unknown model prices: future-model", proc.stderr)
+
+    def test_baseline_failure_keeps_comparison_in_report(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            baseline = Path(temp_dir, "baseline.json")
+            baseline.write_text('{"total_usd": "0.03"}', encoding="utf-8")
+            proc = self.run_json("examples/calls.csv", "--baseline-json", baseline, "--max-increase", "0.001")
+
+        self.assertEqual(proc.returncode, 8)
+        self.assertTrue(json.loads(proc.stdout)["baseline_comparison"]["baseline_exceeded"])
+        self.assertIn("Baseline increase exceeded", proc.stderr)
+
+    def test_errors_before_report_leave_stdout_empty(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing = Path(temp_dir, "missing")
+            for code, message, args in [
+                (4, "Could not load prices", ["examples/calls.csv", "--prices-json", missing]),
+                (5, "Invalid CSV input", [missing]),
+                (6, "Could not write model totals CSV", ["examples/calls.csv", "--model-totals-csv", temp_dir]),
+                (7, "Could not load baseline", ["examples/calls.csv", "--baseline-json", missing]),
+                (2, "--model-totals-csv", ["examples/calls.csv", "--model-totals-csv", "-"]),
+            ]:
+                with self.subTest(code=code):
+                    proc = self.run_json(*args)
+                    self.assertEqual(proc.returncode, code)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertIn(message, proc.stderr)
+
+
 class CliExampleTest(unittest.TestCase):
     def test_cli_example(self):
         proc = subprocess.run(['python', '-m', 'llm_cost_fixture_recorder', 'examples/calls.csv', '--budget', '0.05'], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False)

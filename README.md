@@ -27,12 +27,21 @@ python -m llm_cost_fixture_recorder examples/calls.csv --budget 0.05
 python -m llm_cost_fixture_recorder examples/calls.csv --warn-budget 0.03 --budget 0.05
 python -m llm_cost_fixture_recorder examples/calls.csv --prices-json prices.json --strict-models
 python -m llm_cost_fixture_recorder examples/calls.csv --json > current-costs.json
+python -m llm_cost_fixture_recorder examples/calls.csv --json --budget 0.01 --model-totals-csv totals.csv > report.json
 python -m llm_cost_fixture_recorder examples/calls.csv --baseline-json baseline-costs.json --max-increase 0.01
 ```
 
 Use `--warn-budget` for soft CI alerts before enforcing a hard `--budget` failure. Use `--baseline-json` with a previous `--json` report to show the exact cost delta in reviews; add `--max-increase` to fail CI when fixture cost drift exceeds the allowed USD increase.
 Both text and JSON output now include per-model totals so reviewers can quickly
 see which model family is responsible for a fixture cost change.
+
+### Reading JSON in CI
+
+The `--budget 0.01` example deliberately exits with code `2` because the sample costs $0.038000. You can still parse `report.json` and inspect `totals.csv`. With `--json`, the CLI writes one report to stdout and sends diagnostics to stderr. The same applies to unknown models under `--strict-models` (exit `3`) and increases above `--max-increase` (exit `8`).
+
+Keep stderr separate when saving JSON. If an error prevents report generation, stdout stays empty. Use a file path for `--model-totals-csv` with `--json`. Combining `--json` and `--model-totals-csv -` exits with code `2` before reading the input.
+
+### Input files
 
 CSV input must include `model`, `prompt_tokens`, and `completion_tokens`. Invalid
 fixtures now fail with exit code `5` and a row-specific diagnostic instead of a

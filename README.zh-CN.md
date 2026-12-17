@@ -26,9 +26,20 @@ pip install -e .
 python -m llm_cost_fixture_recorder examples/calls.csv --budget 0.05
 python -m llm_cost_fixture_recorder examples/calls.csv --warn-budget 0.03 --budget 0.05
 python -m llm_cost_fixture_recorder examples/calls.csv --prices-json prices.json --strict-models
+python -m llm_cost_fixture_recorder examples/calls.csv --json > current-costs.json
+python -m llm_cost_fixture_recorder examples/calls.csv --json --budget 0.01 --model-totals-csv totals.csv > report.json
+python -m llm_cost_fixture_recorder examples/calls.csv --baseline-json baseline-costs.json --max-increase 0.01
 ```
 
 可用 `--warn-budget` 先在 CI 中输出软预算提醒，再用硬性的 `--budget` 控制失败。
+
+### 在 CI 中读取 JSON
+
+示例数据的成本为 0.038000 美元。上面将预算设为 0.01 美元的命令会按预期返回退出码 `2`，仍可读取 `report.json` 和 `totals.csv`。启用 `--json` 后，标准输出只包含一份 JSON 报告，诊断信息写入标准错误。`--strict-models` 遇到未知模型（退出码 `3`）或成本增幅超过 `--max-increase`（退出码 `8`）时也能读取完整报告。
+
+保存 JSON 时请分开处理标准输出和标准错误。若在生成报告前出错，标准输出为空。需要同时导出 CSV 时，请给 `--model-totals-csv` 指定文件路径。`--json` 和 `--model-totals-csv -` 同时使用时，命令会在读取输入前返回 `2`。
+
+### 输入文件
 
 自定义价格文件可以把 CI 中使用的模型价格固定下来，适合供应商价格变化或内部网关别名不在内置表中的场景：
 

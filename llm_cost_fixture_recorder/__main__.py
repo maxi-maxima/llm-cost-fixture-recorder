@@ -149,25 +149,28 @@ def main(argv=None):
     parser.add_argument("--baseline-json", help="Compare total_usd against a previous JSON report produced by --json")
     parser.add_argument("--max-increase", type=Decimal, default=None, help="Fail when --baseline-json total cost increases by more than this USD amount")
     output_group = parser.add_mutually_exclusive_group()
-    output_group.add_argument("--json", action="store_true")
+    output_group.add_argument("--json", action="store_true", help="Write one JSON report to stdout and diagnostics to stderr")
     output_group.add_argument("--markdown", action="store_true", help="Print a Markdown report suitable for PR comments or cost review docs")
     args = parser.parse_args(argv)
+    if args.json and args.model_totals_csv == "-":
+        parser.error("--json requires a file path for --model-totals-csv because stdout is reserved for JSON")
+    diagnostics = sys.stderr if args.json else sys.stdout
 
     try:
         prices = load_prices(args.prices_json) if args.prices_json else DEFAULT_PRICES
     except (OSError, json.JSONDecodeError, ValueError) as exc:
-        print(f"Could not load prices: {exc}")
+        print(f"Could not load prices: {exc}", file=diagnostics)
         return 4
 
     try:
         result = estimate(read_csv(args.csv_file), prices)
     except (CsvInputError, OSError) as exc:
-        print(f"Invalid CSV input: {exc}")
+        print(f"Invalid CSV input: {exc}", file=diagnostics)
         return 5
     try:
         baseline_total = load_baseline(args.baseline_json) if args.baseline_json else None
     except ValueError as exc:
-        print(f"Could not load baseline: {exc}")
+        print(f"Could not load baseline: {exc}", file=diagnostics)
         return 7
     if baseline_total is not None:
         apply_baseline(result, baseline_total, args.max_increase)
@@ -178,7 +181,7 @@ def main(argv=None):
         try:
             write_model_totals_csv(args.model_totals_csv, result["model_totals"])
         except OSError as exc:
-            print(f"Could not write model totals CSV: {exc}")
+            print(f"Could not write model totals CSV: {exc}", file=diagnostics)
             return 6
     if args.json:
         print(json.dumps(result, indent=2))
@@ -208,13 +211,13 @@ def main(argv=None):
         write_model_totals_csv("-", result["model_totals"])
     if result.get("baseline_comparison", {}).get("baseline_exceeded"):
         baseline = result["baseline_comparison"]
-        print(f"Baseline increase exceeded: {baseline['delta_usd']} > {baseline['max_increase_usd']}")
+        print(f"Baseline increase exceeded: {baseline['delta_usd']} > {baseline['max_increase_usd']}", file=diagnostics)
         return 8
     if args.strict_models and result["unknown_models"]:
-        print(f"Unknown model prices: {', '.join(result['unknown_models'])}")
+        print(f"Unknown model prices: {', '.join(result['unknown_models'])}", file=diagnostics)
         return 3
     if args.budget is not None and Decimal(result["total_usd"]) > args.budget:
-        print(f"Budget exceeded: {result['total_usd']} > {args.budget}")
+        print(f"Budget exceeded: {result['total_usd']} > {args.budget}", file=diagnostics)
         return 2
     return 0
 
